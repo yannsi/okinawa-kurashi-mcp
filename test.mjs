@@ -63,6 +63,11 @@ test('カレンダー：2026年8月（旧盆・満月・前後の月）', async 
   assert.deepEqual(c.next, { year: 2026, month: 9 });
 });
 
+test('カレンダー：冬至は行事と節気を重ねて出さない', async () => {
+  const r = await call('koyomi_calendar', { year: 2026, month: 12 });
+  assert.deepEqual(r.structuredContent.days[21].marks, ['トゥンジー（冬至）']);
+});
+
 test('カレンダー：省くと今月', async () => {
   const r = await call('koyomi_calendar', {});
   assert.equal(r.structuredContent.month, 12);

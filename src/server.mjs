@@ -29,7 +29,7 @@ export function calendarMonth(y, m, now) {
   for (let n = first; n <= last; n++) {
     const k = koyomi(n);
     const marks = [...k.gyouji];
-    if (k.sekki) marks.push(k.sekki.name);
+    if (k.sekki && !marks.some((g) => g.includes(k.sekki.name))) marks.push(k.sekki.name); // 「トゥンジー（冬至）」と「冬至」を重ねない
     days.push({
       date: k.date, d: n - first + 1, month: m, youbi: k.youbi,
       kmonth: k.kyureki.month, kday: k.kyureki.day, kleap: k.kyureki.leap, kyureki: kyurekiLabel(k.kyureki),
