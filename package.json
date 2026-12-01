@@ -1,0 +1,22 @@
+{
+  "name": "okinawa-kurashi-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "沖縄の暮らし情報（旧暦・行事・日の出入り・潮）を Claude の会話の中で答える MCP サーバー",
+  "scripts": {
+    "local": "node local.mjs",
+    "test": "node --test test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "koyomi": "python3 tools/make-koyomi.py"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.7",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}

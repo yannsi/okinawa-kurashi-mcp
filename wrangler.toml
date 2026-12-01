@@ -1,0 +1,5 @@
+# Cloudflare Workers の設定（npm run deploy で公開）
+name = "okinawa-kurashi-mcp"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
