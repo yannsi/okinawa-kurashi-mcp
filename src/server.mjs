@@ -7,13 +7,50 @@
    ===================================================================== */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
+import { registerAppTool, registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
+import CALENDAR_HTML from '../dist/calendar-html.mjs';
 import {
   toDayNum, fromDayNum, todayDayNum, jpDate, youbi, koyomi, kyureki, kyurekiLabel, shinreki,
   okinawaGyouji, shiomei, getsurei, FIRST_DAY, LAST_DAY,
 } from './koyomi.mjs';
 import { hinode, findPlace, PLACE_NAMES } from './taiyou.mjs';
 import { getShio, findStation, STATION_NAMES } from './shio.mjs';
+import { findCity, getTenki, getKeihou, getTaifuu, CITIES, AREAS, OFFICES, SHUTTEN } from './tenki.mjs';
+
+export const CALENDAR_URI = 'ui://okinawa-kurashi/calendar-v1.html';
+
+/** 新暦の1か月分を、カレンダーの画面で使う形にする */
+export function calendarMonth(y, m, now) {
+  const first = toDayNum(`${y}-${m}-1`);
+  const last = toDayNum(m === 12 ? `${y + 1}-1-1` : `${y}-${m + 1}-1`) - 1;
+  if (first < FIRST_DAY || last > LAST_DAY) throw new Error(`暦の表は ${RANGE()} です。`);
+  const days = [];
+  for (let n = first; n <= last; n++) {
+    const k = koyomi(n);
+    const marks = [...k.gyouji];
+    if (k.sekki) marks.push(k.sekki.name);
+    days.push({
+      date: k.date, d: n - first + 1, month: m, youbi: k.youbi,
+      kmonth: k.kyureki.month, kday: k.kyureki.day, kleap: k.kyureki.leap, kyureki: kyurekiLabel(k.kyureki),
+      rokuyo: k.rokuyo, kanshi: `${k.dayKanshi.kanshi}（${k.dayKanshi.eto}）`, getsurei: k.getsurei, tsuki: k.tsuki,
+      shiomei: k.shiomei, sekki: k.sekki ? `${k.sekki.name}（${k.sekki.time}）` : null,
+      moon: k.moonPhase?.name ?? null, moonTime: k.moonPhase?.time ?? null,
+      gyouji: k.gyouji, marks,
+    });
+  }
+  const ym = (yy, mm) => ({ year: yy, month: mm });
+  const prev = m === 1 ? ym(y - 1, 12) : ym(y, m - 1);
+  const next = m === 12 ? ym(y + 1, 1) : ym(y, m + 1);
+  const a = days[0], b = days[days.length - 1];
+  return {
+    year: y, month: m, firstYoubi: ['日', '月', '火', '水', '木', '金', '土'].indexOf(a.youbi), today: fromDayNum(todayDayNum(now)),
+    kyurekiRange: `${a.kyureki}〜${b.kyureki.replace('旧暦', '')}`,
+    prev: toDayNum(`${prev.year}-${prev.month}-1`) >= FIRST_DAY ? prev : null,
+    next: toDayNum(`${next.year}-${next.month}-1`) + 30 <= LAST_DAY ? next : null,
+    days,
+  };
+}
 
 const RANGE = () => `${fromDayNum(FIRST_DAY)}〜${fromDayNum(LAST_DAY)}`;
 const dateArg = z.string().optional().describe('日付（例：2026-12-01）。省くと今日（日本時間）');
@@ -38,7 +75,7 @@ function koyomiLine(k) {
 /** now はテストで日付を固定するため */
 export function buildServer({ fetchImpl, now } = {}) {
   const server = new McpServer(
-    { name: 'okinawa-kurashi', title: '沖縄の暮らし情報（旧暦・行事・日の出入り・潮）', version: '0.1.0' },
+    { name: 'okinawa-kurashi', title: '沖縄の暮らし情報（旧暦・行事・日の出入り・潮・天気・警報・台風）', version: '0.2.0' },
     { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   );
 
@@ -194,6 +231,132 @@ export function buildServer({ fetchImpl, now } = {}) {
     }).join('\n') + '\n※潮位はその地点の潮位表基準面からの高さ。気圧や風による変化は入りません。';
     return ok(text, { station: st, days });
   }));
+
+  // ---- 6. 天気予報 -------------------------------------------------------------
+  server.registerTool('tenki', {
+    title: '天気予報（気象庁）',
+    description: '気象庁の天気予報から、今日・明日・あさっての天気・風・波・降水確率・気温と、7日先までの週間予報、天気概況を答える。'
+      + '沖縄県の市町村名で指定する（宮古島・石垣・与那国・久米島・南大東なども）。気象庁の発表をそのまま伝えるもので、独自の予報はしない。'
+      + 'Weather forecast for Okinawa municipalities from the Japan Meteorological Agency.',
+    inputSchema: {
+      place: z.string().optional().describe('沖縄県の市町村名（例：那覇市、名護、宮古島、石垣）。省くと那覇市'),
+      gaikyou: z.boolean().default(false).describe('気象台が書いた天気概況（文章）も付ける'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, guard(async (a) => {
+    const city = findCity(a.place);
+    const t = await getTenki(city, fetchImpl);
+    const lines = [`${t.place}（${t.area}）の天気　${t.office}・${t.reportDatetime.slice(5, 16).replace('T', ' ').replace('-', '/')} 発表`];
+    for (const d of t.days) {
+      const temp = [d.tempMin !== null ? `最低${d.tempMin}℃` : '', d.tempMax !== null ? `最高${d.tempMax}℃` : ''].filter(Boolean).join('・');
+      const pop = d.pops.length ? `降水確率 ${d.pops.map((p) => `${p.from}〜 ${p.pct}%`).join('／')}` : '';
+      lines.push(`■${d.label} ${d.weather}${temp ? `（${temp}${t.point ? `、${t.point}` : ''}）` : ''}`);
+      if (pop) lines.push(`  ${pop}`);
+      if (d.wind || d.wave) lines.push(`  風 ${d.wind || '—'}／波 ${d.wave || '—'}`);
+    }
+    const ahead = t.weekly.filter((w) => !t.days.some((d) => d.date === w.date));
+    if (ahead.length) {
+      lines.push('■その先（週間予報）');
+      for (const w of ahead) {
+        lines.push(`  ${w.label} ${w.weather ?? '—'}${w.pop !== null ? `・降水確率${w.pop}%` : ''}`
+          + `${w.tempMin !== null || w.tempMax !== null ? `・${w.tempMin ?? '—'}〜${w.tempMax ?? '—'}℃` : ''}${w.reliability ? `（信頼度${w.reliability}）` : ''}`);
+      }
+    }
+    if (a.gaikyou && t.gaikyou) lines.push('■天気概況', t.gaikyou);
+    lines.push(SHUTTEN);
+    return ok(lines.join('\n'), t);
+  }));
+
+  // ---- 7. 警報・注意報 ---------------------------------------------------------
+  server.registerTool('keihou', {
+    title: '警報・注意報（気象庁）',
+    description: '沖縄県の市町村に、いま出ている気象の警報・注意報（2026年5月からの新しい防災気象情報：レベル２〜５の大雨・土砂災害・高潮、'
+      + '暴風・波浪・雷など）を気象庁から読んで答える。市町村を省くと那覇市。「本島全部」のように地方ごとにも調べられる。'
+      + '避難の判断は、気象庁の発表と市町村の避難情報で行うこと。Current JMA weather warnings/advisories for Okinawa municipalities.',
+    inputSchema: {
+      place: z.string().optional().describe('沖縄県の市町村名（例：那覇市、うるま、宮古島）。省くと那覇市'),
+      chihou: z.enum(['沖縄本島地方', '大東島地方', '宮古島地方', '八重山地方']).optional().describe('地方ごとにまとめて調べる（place の代わりに）'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, guard(async (a) => {
+    let cities;
+    if (a.chihou) {
+      const office = Object.keys(OFFICES).find((k) => OFFICES[k] === a.chihou);
+      cities = Object.keys(CITIES).filter((c) => AREAS[CITIES[c][1]][1] === office).map((c) => findCity(CITIES[c][0]));
+    } else cities = [findCity(a.place)];
+    const k = await getKeihou(cities, fetchImpl);
+    const lines = [`${a.chihou ?? cities[0].cityName}の警報・注意報（${k.office}、いちばん新しい発表 ${k.latest ? k.latest.slice(5, 16).replace('T', ' ').replace('-', '/') : '—'}）`];
+    const on = k.cities.filter((c) => c.active.length);
+    if (!on.length) lines.push('いま出ている警報・注意報はありません。');
+    for (const c of on) {
+      lines.push(`■${c.city}：${c.active.map((e) => `${e.name}${e.additions.length ? `（${e.additions.join('・')}）` : ''}`).join('、')}`);
+    }
+    if (a.chihou && on.length && on.length < k.cities.length) lines.push(`（ほかの${k.cities.length - on.length}市町村は出ていません）`);
+    const unk = k.cities.flatMap((c) => c.unknown.map((e) => `${c.city} ${e.name}（${e.status}）`));
+    if (unk.length) lines.push(`※読み方がわからない項目がありました：${unk.join('、')}。気象庁のページで確かめてください。`);
+    if (k.headlines.length) lines.push('見出し：' + k.headlines.join(' '));
+    lines.push('避難の判断は、気象庁の発表と市町村の避難情報で行ってください。', SHUTTEN);
+    return ok(lines.join('\n'), k);
+  }));
+
+  // ---- 8. 台風 -------------------------------------------------------------------
+  server.registerTool('taifuu', {
+    title: '台風情報（気象庁）',
+    description: '気象庁が情報を出している台風・発達する熱帯低気圧の、いまの位置・中心気圧・最大風速・暴風域・強風域・進路予報を答える。'
+      + '沖縄の場所（既定は那覇）からの距離と方角も付ける。Active tropical cyclones from JMA with distance from a place in Okinawa.',
+    inputSchema: {
+      place: z.string().optional().describe(`距離を測る場所（${PLACE_NAMES.join('・')}）。省くと那覇`),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, guard(async (a) => {
+    const p = findPlace(a.place);
+    const t = await getTaifuu({ lat: p.lat, lon: p.lon }, fetchImpl);
+    if (!t.storms.length) return ok(`いま気象庁が情報を出している台風・熱帯低気圧はありません。\n${SHUTTEN}`, { ...t, place: p.name });
+    const lines = [];
+    for (const s of t.storms) {
+      const n = s.now;
+      lines.push(`■${s.number}${s.name ? `（${s.name}）` : ''}　${s.issue ? s.issue.slice(5, 16).replace('T', ' ').replace('-', '/') + ' 発表' : ''}`);
+      if (n) {
+        lines.push(`  いま：${[n.scale, n.intensity].filter(Boolean).join('・') || '—'}　${n.location ?? ''}`
+          + `${n.fromHere ? `（${p.name}の${n.fromHere.houi}約${n.fromHere.km}km）` : ''}`);
+        lines.push(`  ${[n.course && `${n.course}へ`, n.speed, n.pressure && `中心気圧${n.pressure}`, n.wind && `最大風速${n.wind}`, n.gust && `最大瞬間${n.gust}`].filter(Boolean).join('・')}`);
+        if (n.storm || n.gale) lines.push(`  ${n.storm ? `暴風域 ${n.storm}` : '暴風域なし'}／${n.gale ? `強風域 ${n.gale}` : '強風域なし'}`);
+      }
+      for (const f of s.forecasts) {
+        lines.push(`  ${f.part}（${f.validtime ? f.validtime.slice(5, 16).replace('T', ' ').replace('-', '/') : ''}）：`
+          + `${f.fromHere ? `${p.name}の${f.fromHere.houi}約${f.fromHere.km}km` : f.location ?? ''}`
+          + `${f.pressure ? `・${f.pressure}` : ''}${f.circle ? `・予報円 半径${f.circle}` : ''}${f.storm ? `・暴風警戒域 ${f.storm}` : ''}`);
+      }
+    }
+    lines.push('距離は台風の中心までの目安です。最新の情報は気象庁で確かめてください。', SHUTTEN);
+    return ok(lines.join('\n'), { ...t, place: p.name });
+  }));
+
+  // ---- 9. カレンダーの画面 -------------------------------------------------------
+  registerAppTool(server, 'koyomi_calendar', {
+    title: '暦のカレンダー（画面）',
+    description: '新暦の1か月を、旧暦・六曜・月の満ち欠け・沖縄の行事・二十四節気入りのカレンダーとして、会話の中に画面で出す。'
+      + '画面の「‹」「›」で前後の月に移れ、日をおすと干支・月齢・潮名も見られる。「今月の暦を見せて」「来年2月のカレンダー」などで使う。'
+      + 'Show a monthly calendar with lunar dates, rokuyo, moon phases and Okinawan events as an interactive view.',
+    inputSchema: {
+      year: z.number().int().min(1990).max(2070).optional().describe('新暦の年。省くと今年'),
+      month: z.number().int().min(1).max(12).optional().describe('新暦の月。省くと今月'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: { ui: { resourceUri: CALENDAR_URI } },
+  }, guard(async (a) => {
+    const t = new Date(todayDayNum(now) * 86400000);
+    const y = a.year ?? t.getUTCFullYear();
+    const m = a.month ?? (a.year ? 1 : t.getUTCMonth() + 1);
+    const c = calendarMonth(y, m, now);
+    const notable = c.days.filter((d) => d.marks.length || d.moon || d.kday === 1 || d.kday === 15)
+      .map((d) => `${d.d}日（${d.youbi}）${d.kyureki}・${d.rokuyo}${d.moon ? `・${d.moon}` : ''}${d.marks.length ? `・${d.marks.join('・')}` : ''}`);
+    const text = `${y}年${m}月の暦（${c.kyurekiRange}）\n${notable.join('\n')}\n（会話の中にカレンダーの画面を出しました）`;
+    return ok(text, c);
+  }));
+  registerAppResource(server, '暦のカレンダーの画面', CALENDAR_URI,
+    { description: '旧暦・六曜・月の満ち欠け・沖縄の行事入りの月のカレンダー' },
+    async () => ({ contents: [{ uri: CALENDAR_URI, mimeType: RESOURCE_MIME_TYPE, text: CALENDAR_HTML }] }));
 
   return server;
 }

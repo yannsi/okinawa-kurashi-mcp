@@ -131,6 +131,19 @@ def main():
     term_rows = [f"{t.strftime('%Y%m%d%H%M')}{SEKKI.index(SEKKI[lon // 15]):02d}"
                  for t, lon in terms if START_YEAR <= t.year <= END_YEAR]
 
+    # 月の満ち欠け（新月・上弦・満月・下弦）の時刻
+    phases = []
+    for kind, fn in ((0, ephem.next_new_moon), (1, ephem.next_first_quarter_moon), (2, ephem.next_full_moon), (3, ephem.next_last_quarter_moon)):
+        d = ephem.Date(f'{START_YEAR}/1/1')
+        while d < ephem.Date(f'{END_YEAR + 1}/1/1'):
+            n = fn(d)
+            t = to_dt(n).astimezone(JST)
+            if START_YEAR <= t.year <= END_YEAR:
+                phases.append((t, kind))
+            d = ephem.Date(n + 1)
+    phases.sort()
+    phase_rows = [f"{t.strftime('%Y%m%d%H%M')}{k}" for t, k in phases]
+
     out = Path(__file__).resolve().parent.parent / 'src' / 'koyomi-data.mjs'
     out.write_text(
         '// tools/make-koyomi.py が作るファイル（手で直さない）\n'
@@ -139,7 +152,9 @@ def main():
         f'export const MONTHS_END = {json.dumps(rows_end)};\n'
         '// 二十四節気：「日本時間の日時(12桁) 節気の番号(2桁、SEKKI の並び)」\n'
         f'export const SEKKI = {json.dumps(SEKKI, ensure_ascii=False)};\n'
-        f'export const TERMS = {json.dumps(" ".join(term_rows))};\n',
+        f'export const TERMS = {json.dumps(" ".join(term_rows))};\n'
+        '// 月の満ち欠け：「日本時間の日時(12桁) 0=新月 1=上弦 2=満月 3=下弦」\n'
+        f'export const PHASES = {json.dumps(" ".join(phase_rows))};\n',
         encoding='utf-8')
     leaps = [r for r in rows if r.endswith('1')]
     print(f'{out} に {len(rows)}か月・{len(term_rows)}節気を書き出しました')

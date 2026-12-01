@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>沖縄の暦</title>
+<style>
+:root{
+  --ai:#22577A; --ai-soft:#E8F0F5; --ink:#1C2430; --sub:#5B6470; --line:#E3DED4;
+  --card:#FFFFFF; --sun:#B23A3A; --sat:#2B5FA8; --gyo:#8A4B12; --gyo-bg:#FBF0E2; --today:#FFF6D6;
+}
+[data-theme="dark"]{
+  --ai:#8EC3E6; --ai-soft:#1E3240; --ink:#ECEFF3; --sub:#A9B2BE; --line:#3A3F47;
+  --card:#22262C; --sun:#F08A8A; --sat:#8DB6F2; --gyo:#F2C38B; --gyo-bg:#3A2F1F; --today:#3A3520;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:8px;background:transparent;color:var(--ink);
+  font-family:"BIZ UDPGothic","BIZ UDPゴシック","Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+  font-size:15px;line-height:1.5}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.head h1{flex:1;margin:0;font-size:18px;text-align:center}
+.head h1 small{display:block;font-size:12px;color:var(--sub);font-weight:400}
+.btn{min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--ai-soft);
+  color:var(--ai);font:inherit;font-size:18px;cursor:pointer}
+.btn:disabled{opacity:.4;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.wk{text-align:center;font-size:12px;color:var(--sub);padding:2px 0}
+.wk.sun{color:var(--sun)} .wk.sat{color:var(--sat)}
+.day{min-height:74px;border-top:1px solid var(--line);padding:3px 3px 4px;cursor:pointer;border-radius:6px;
+  display:flex;flex-direction:column;gap:1px;background:none;border-left:0;border-right:0;border-bottom:0;
+  color:inherit;font:inherit;text-align:left}
+.day:hover{background:var(--ai-soft)}
+.day.sel{outline:2px solid var(--ai);outline-offset:-2px}
+.day.today{background:var(--today)}
+.day .n{font-weight:700;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.day.sun .n b{color:var(--sun)} .day.sat .n b{color:var(--sat)}
+.day .moon{font-size:11px;font-weight:400;color:var(--sub)}
+.day .k{font-size:11px;color:var(--sub)}
+.day .k.one{color:var(--ai);font-weight:700}
+.day .r{font-size:11px;color:var(--sub)}
+.day .g{font-size:10.5px;line-height:1.25;color:var(--gyo);background:var(--gyo-bg);border-radius:4px;padding:1px 3px;
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.day.blank{cursor:default;border-top-color:transparent}
+.day.blank:hover{background:none}
+.detail{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+.detail h2{font-size:16px;margin:0 0 4px}
+.detail dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.detail dt{color:var(--sub)}
+.detail dd{margin:0}
+.list{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+.list div{padding:2px 0}
+.list b{display:inline-block;min-width:5.5em}
+#status{font-size:13px;color:var(--sub);min-height:1em;margin-top:6px}
+@media (max-width:420px){ .day{min-height:66px} .day .r{display:none} .day .g{font-size:10px} .day .moon .t{display:none} }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <button class="btn" id="prev" type="button" aria-label="前の月">‹</button>
+    <h1 id="title">—<small id="sub"></small></h1>
+    <button class="btn" id="next" type="button" aria-label="次の月">›</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="detail" id="detail" hidden></div>
+  <div class="list" id="list"></div>
+  <div id="status"></div>
+</div>
+<script type="module">/*__VIEW_JS__*/</script>
+</body>
+</html>

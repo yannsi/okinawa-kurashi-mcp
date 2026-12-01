@@ -5,7 +5,7 @@
    （src/koyomi-data.mjs）を使う。ここでは表を引くだけで、天文計算はしない。
    日付はすべて日本時間。日付の受け渡しは 'YYYY-MM-DD' の文字列。
    ===================================================================== */
-import { MONTHS, MONTHS_END, SEKKI, TERMS } from './koyomi-data.mjs';
+import { MONTHS, MONTHS_END, SEKKI, TERMS, PHASES } from './koyomi-data.mjs';
 
 const DAY = 86400000;
 const JST = 9 * 3600000;
@@ -57,6 +57,11 @@ const TERM_ROWS = TERMS.split(' ').map((r) => ({
   time: `${num(r, 8, 10)}:${r.slice(10, 12)}`,
 }));
 
+const PHASE_NAME = ['新月', '上弦', '満月', '下弦'];
+const PHASE_BY_DAY = new Map(PHASES.split(' ').map((r) => [ymdNum(r), { name: PHASE_NAME[num(r, 12, 13)], time: `${num(r, 8, 10)}:${r.slice(10, 12)}` }]));
+/** その日に新月・上弦・満月・下弦の瞬間があれば { name, time } */
+export const moonPhaseOn = (n) => PHASE_BY_DAY.get(n) ?? null;
+
 function checkRange(n) {
   if (n < FIRST_DAY || n > LAST_DAY) {
     throw new Error(`暦の表は ${fromDayNum(FIRST_DAY)} から ${fromDayNum(LAST_DAY)} までです。`);
@@ -91,8 +96,9 @@ export function kyureki(n) {
 }
 
 /** 旧暦 → 新暦（日数）。月がない・日がないときは説明つきでエラー */
+const MONTH_INDEX = new Map(MONTH_ROWS.map((m, i) => [`${m.year}-${m.month}-${m.leap ? 1 : 0}`, i]));
 export function shinreki(year, month, day, leap = false) {
-  const i = MONTH_ROWS.findIndex((m) => m.year === year && m.month === month && m.leap === leap);
+  const i = MONTH_INDEX.get(`${year}-${month}-${leap ? 1 : 0}`) ?? -1;
   if (i < 0) {
     if (leap) {
       const l = MONTH_ROWS.find((m) => m.year === year && m.leap);
@@ -149,15 +155,18 @@ export function shiomei(kday) {
 
 // ---- 二十四節気 --------------------------------------------------------
 /** その日が節気の日なら { name, time }、そうでなければ null */
+const TERM_BY_DAY = new Map(TERM_ROWS.map((r) => [r.day, r]));
 export function sekkiOn(n) {
-  const t = TERM_ROWS.find((r) => r.day === n);
+  const t = TERM_BY_DAY.get(n);
   return t ? { name: t.name, time: t.time } : null;
 }
 /** その日がどの節気の期間か（始まりの日も返す） */
 export function sekkiPeriod(n) {
-  let cur = null;
-  for (const r of TERM_ROWS) { if (r.day <= n) cur = r; else break; }
-  return cur ? { name: cur.name, since: fromDayNum(cur.day) } : null;
+  let lo = 0, hi = TERM_ROWS.length - 1;
+  if (TERM_ROWS[0].day > n) return null;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (TERM_ROWS[mid].day <= n) lo = mid; else hi = mid - 1; }
+  const cur = TERM_ROWS[lo];
+  return { name: cur.name, since: fromDayNum(cur.day) };
 }
 export function sekkiInYear(y) {
   return TERM_ROWS.filter((r) => new Date(r.day * DAY).getUTCFullYear() === y)
@@ -223,13 +232,22 @@ export function okinawaGyouji(y, { tsuitachiJuugo = false } = {}) {
   return out.sort((a, b) => a.n - b.n).map(({ n, ...rest }) => ({ ...rest, youbi: youbi(n) }));
 }
 
+// 年ごとの行事の一覧は、1回作ったら覚えておく（何百日分も調べるときに同じ計算をくり返さない）
+const GYOUJI_CACHE = new Map();
+function gyoujiOfYear(y) {
+  if (!GYOUJI_CACHE.has(y)) {
+    let list;
+    try { list = okinawaGyouji(y); } catch { list = []; } // 表の端の年は行事を出さない
+    GYOUJI_CACHE.set(y, list);
+  }
+  return GYOUJI_CACHE.get(y);
+}
+
 /** その日に当たる行事（旧暦・節気） */
 export function gyoujiOn(n) {
   const y = new Date(n * DAY).getUTCFullYear();
   const out = [];
-  let list;
-  try { list = okinawaGyouji(y); } catch { return out; } // 表の端の年は行事を出さない
-  for (const g of list) {
+  for (const g of gyoujiOfYear(y)) {
     if (g.date === fromDayNum(n)) out.push(g.name);
     else if (g.until && fromDayNum(n) > g.date && fromDayNum(n) <= g.until) out.push('清明祭（シーミー）の期間中');
   }
@@ -251,6 +269,7 @@ export function koyomi(n) {
     dayKanshi: dayKanshi(n),
     getsurei: age,
     tsuki: tsuki(age),
+    moonPhase: moonPhaseOn(n),
     shiomei: shiomei(k.day),
     sekki: term,
     sekkiPeriod: sekkiPeriod(n),

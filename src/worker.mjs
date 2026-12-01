@@ -11,7 +11,7 @@ const json = (status, body) => new Response(JSON.stringify(body), {
 export async function handle(request, options = {}) {
   const url = new URL(request.url);
   if (url.pathname === '/' && request.method === 'GET') {
-    return new Response('沖縄の暮らし情報（旧暦・行事・日の出入り・潮）の MCP サーバーです。Claude のカスタムコネクタに「このアドレス/mcp」を入れて使います。\n',
+    return new Response('沖縄の暮らし情報（旧暦・行事・日の出入り・潮・天気・警報・台風）の MCP サーバーです。Claude のカスタムコネクタに「このアドレス/mcp」を入れて使います。\n',
       { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   }
   if (url.pathname !== '/mcp') return json(404, { error: 'not found' });

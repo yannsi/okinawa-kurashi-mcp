@@ -33,10 +33,40 @@ async function rpc(method, params = {}) {
 }
 const call = (name, args) => rpc('tools/call', { name, arguments: args });
 
-test('ツールが5つある', async () => {
+test('ツールが9つある', async () => {
   const { tools } = await rpc('tools/list');
   assert.deepEqual(tools.map((t) => t.name).sort(),
-    ['hinode_hinoiri', 'koyomi', 'kyureki_kara_shinreki', 'okinawa_gyouji', 'shio']);
+    ['hinode_hinoiri', 'keihou', 'koyomi', 'koyomi_calendar', 'kyureki_kara_shinreki', 'okinawa_gyouji', 'shio', 'taifuu', 'tenki']);
+});
+
+test('カレンダー：画面を指していて、画面は外から何も読み込まない', async () => {
+  const { tools } = await rpc('tools/list');
+  const uri = tools.find((t) => t.name === 'koyomi_calendar')._meta.ui.resourceUri;
+  const { contents } = await rpc('resources/read', { uri });
+  assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
+  const html = contents[0].text;
+  assert.ok(!/<script[^>]+src=/i.test(html));
+  assert.ok(!/<link[^>]+href=/i.test(html));
+  assert.ok(html.includes('BIZ UDPGothic'));
+});
+
+test('カレンダー：2026年8月（旧盆・満月・前後の月）', async () => {
+  const r = await call('koyomi_calendar', { year: 2026, month: 8 });
+  const c = r.structuredContent;
+  assert.equal(c.days.length, 31);
+  assert.equal(c.firstYoubi, 6); // 2026-08-01 は土曜
+  const d27 = c.days[26];
+  assert.ok(d27.marks.includes('旧盆・ウークイ（お送り）'));
+  assert.equal(c.days[12].moon, '新月'); // 8月13日は旧7月1日
+  assert.equal(c.days[12].kday, 1);
+  assert.deepEqual(c.prev, { year: 2026, month: 7 });
+  assert.deepEqual(c.next, { year: 2026, month: 9 });
+});
+
+test('カレンダー：省くと今月', async () => {
+  const r = await call('koyomi_calendar', {});
+  assert.equal(r.structuredContent.month, 12);
+  assert.equal(r.structuredContent.today, '2026-12-01');
 });
 
 test('暦：旧正月・十五夜・閏月・2033年', async () => {
