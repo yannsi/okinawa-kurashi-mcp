@@ -145,6 +145,15 @@ export async function getTenki(city, fetchImpl = fetch) {
     });
   }
 
+  // 3日目など、詳しい予報に気温・降水確率がない日は、週間予報の値で補う
+  for (const d of days) {
+    const w = weekly.find((x) => x.date === d.date);
+    if (!w) continue;
+    if (d.tempMin === null && w.tempMin !== null) d.tempMin = w.tempMin;
+    if (d.tempMax === null && w.tempMax !== null && d.date !== reportDay) d.tempMax = w.tempMax;
+    if (!d.pops.length && w.pop !== null) d.popDay = w.pop;
+  }
+
   // 天気概況（失敗しても予報は返す）
   let gaikyou = null;
   try {

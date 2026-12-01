@@ -249,7 +249,8 @@ export function buildServer({ fetchImpl, now } = {}) {
     const lines = [`${t.place}（${t.area}）の天気　${t.office}・${t.reportDatetime.slice(5, 16).replace('T', ' ').replace('-', '/')} 発表`];
     for (const d of t.days) {
       const temp = [d.tempMin !== null ? `最低${d.tempMin}℃` : '', d.tempMax !== null ? `最高${d.tempMax}℃` : ''].filter(Boolean).join('・');
-      const pop = d.pops.length ? `降水確率 ${d.pops.map((p) => `${p.from}〜 ${p.pct}%`).join('／')}` : '';
+      const pop = d.pops.length ? `降水確率 ${d.pops.map((p) => `${p.from}〜 ${p.pct}%`).join('／')}`
+        : (d.popDay !== undefined ? `降水確率 ${d.popDay}%（1日）` : '');
       lines.push(`■${d.label} ${d.weather}${temp ? `（${temp}${t.point ? `、${t.point}` : ''}）` : ''}`);
       if (pop) lines.push(`  ${pop}`);
       if (d.wind || d.wave) lines.push(`  風 ${d.wind || '—'}／波 ${d.wave || '—'}`);

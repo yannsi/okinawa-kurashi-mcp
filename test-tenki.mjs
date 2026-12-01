@@ -122,6 +122,8 @@ test('天気：那覇の今日・明日と週間予報', async () => {
   assert.deepEqual([t.days[1].tempMin, t.days[1].tempMax], [22, 27]);
   assert.deepEqual(t.days[0].pops.map((p) => p.pct), [10, 10, 10]);
   assert.equal(t.weekly[2].weather, 'くもり');
+  // 詳しい予報が2日分のときは、週間予報で補うのは「なかった値」だけ
+  assert.equal(t.days[1].tempMin, 22, '詳しい予報の値を週間予報で上書きしない');
   assert.equal(t.weekly[2].reliability, 'B');
   assert.match(r.content[0].text, /天気概況/);
   assert.match(r.content[0].text, /気象庁ホームページ/);
