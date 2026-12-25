@@ -72,10 +72,22 @@ function koyomiLine(k) {
   return parts.join('／');
 }
 
+// 返事が長くなりすぎると、Claude が読むだけで会話の枠を使ってしまう（370日分で約14万文字になっていた）。
+// 31日分までは詳しく、それより多いときは1日を短くまとめ、1回に120日分までにする
+const KUWASHIKU = 31;
+const ICHIDO = 120;
+
+/** 1日分を短くまとめる（節気と行事は、ある日だけ） */
+const mijikaku = (k) => ({
+  date: k.date, youbi: k.youbi, kyureki: `${k.kyureki.leap ? '閏' : ''}${k.kyureki.month}/${k.kyureki.day}`,
+  rokuyo: k.rokuyo, eto: k.dayKanshi.eto, shiomei: k.shiomei,
+  ...(k.sekki ? { sekki: k.sekki.name } : {}), ...(k.gyouji.length ? { gyouji: k.gyouji } : {}),
+});
+
 /** now はテストで日付を固定するため */
 export function buildServer({ fetchImpl, now } = {}) {
   const server = new McpServer(
-    { name: 'okinawa-kurashi', title: '沖縄の暮らし情報（旧暦・行事・日の出入り・潮・天気・警報・台風）', version: '0.2.0' },
+    { name: 'okinawa-kurashi', title: '沖縄の暮らし情報（旧暦・行事・日の出入り・潮・天気・警報・台風）', version: '0.2.1' },
     { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   );
 
@@ -88,7 +100,7 @@ export function buildServer({ fetchImpl, now } = {}) {
       + 'Japanese/Okinawan lunisolar calendar lookup: kyureki date, rokuyo, sexagenary day, moon age, tide name, solar terms.',
     inputSchema: {
       date: dateArg,
-      days: z.number().int().min(1).max(370).default(1).describe('何日分調べるか（1〜370）。日選びのときは広めに'),
+      days: z.number().int().min(1).max(370).default(1).describe('何日分調べるか（1〜370）。日選びのときは広めに。答えは1回に120日分まで（続きの始まりの日も返す）'),
       rokuyo: z.array(z.enum(['大安', '赤口', '先勝', '友引', '先負', '仏滅'])).optional().describe('この六曜の日だけ'),
       junishi: z.array(z.string()).optional().describe('この十二支の日だけ（例：とら、寅、うま）'),
       youbi: z.array(z.enum(['日', '月', '火', '水', '木', '金', '土'])).optional().describe('この曜日だけ'),
@@ -110,12 +122,18 @@ export function buildServer({ fetchImpl, now } = {}) {
       if (a.youbi && !a.youbi.includes(k.youbi)) continue;
       list.push(k);
     }
+    const shown = list.slice(0, ICHIDO);
+    const tsugi = list[ICHIDO];
+    const tsuzuki = tsugi ? { nokori: list.length - ICHIDO, date: tsugi.date, days: start + a.days - dayOf(tsugi.date, now) } : null;
     const filtered = a.rokuyo || eto || a.youbi;
     const head = a.days > 1 ? `${jpDate(start)}から${a.days}日間${filtered ? 'で条件に合う日' : ''}：${list.length}日\n` : '';
-    const body = list.length ? list.slice(0, 120).map(koyomiLine).join('\n') : '条件に合う日はありませんでした。';
-    const more = list.length > 120 ? `\n（ほか${list.length - 120}日。日数を短くして調べてください）` : '';
+    const body = list.length ? shown.map(koyomiLine).join('\n') : '条件に合う日はありませんでした。';
+    const more = tsuzuki ? `\n（ほか${tsuzuki.nokori}日。続きは date を ${tsuzuki.date}、days を ${tsuzuki.days} にして調べてください）` : '';
     const note = '\n※潮名は旧暦の日から決める昔からの目安。実際の潮の高さは shio（潮の満ち引き）で調べられます。';
-    return ok(head + body + more + note, { days: list });
+    return ok(head + body + more + note, {
+      days: list.length > KUWASHIKU ? shown.map(mijikaku) : shown,
+      ...(tsuzuki ? { tsuzuki } : {}),
+    });
   }));
 
   // ---- 2. 旧暦 → 新暦 ----------------------------------------------------

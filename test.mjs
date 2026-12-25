@@ -105,6 +105,35 @@ test('日選び：2027年1月の大安の土日', async () => {
   }
 });
 
+test('暦：1年分頼んでも返事が長くなりすぎず、続きをたどると全部の日がそろう', async () => {
+  const seen = [];
+  let arg = { date: '2027-01-01', days: 370 };
+  while (arg) {
+    const r = await call('koyomi', arg);
+    const s = r.structuredContent;
+    assert.ok(JSON.stringify(r).length < 30000, `長さ ${JSON.stringify(r).length}`);
+    assert.ok(s.days.length <= 120);
+    seen.push(...s.days.map((d) => d.date));
+    if (s.tsuzuki) assert.ok(r.content[0].text.includes(s.tsuzuki.date));
+    arg = s.tsuzuki ? { date: s.tsuzuki.date, days: s.tsuzuki.days } : null;
+  }
+  assert.equal(seen.length, 370);
+  assert.equal(new Set(seen).size, 370);
+  assert.equal(seen[369], '2028-01-05');
+});
+
+test('暦：短くまとめた日も、詳しい日と中身が同じ', async () => {
+  const many = (await call('koyomi', { date: '2025-07-01', days: 60 })).structuredContent.days;
+  assert.equal(many.length, 60);
+  const obon = many.find((d) => d.date === '2025-08-23'); // 閏6月の終わり・旧7月1日
+  assert.equal(obon.kyureki, '7/1');
+  assert.equal(many.find((d) => d.date === '2025-07-25').kyureki, '閏6/1');
+  assert.equal(many.find((d) => d.date === '2025-08-07').sekki, '立秋');
+  const full = (await call('koyomi', { date: '2025-07-01', days: 31 })).structuredContent.days;
+  full.forEach((f, i) => assert.deepEqual([many[i].date, many[i].rokuyo, many[i].eto, many[i].shiomei, many[i].gyouji ?? []],
+    [f.date, f.rokuyo, f.dayKanshi.eto, f.shiomei, f.gyouji]));
+});
+
 test('日選び：十二支は漢字でも読める', async () => {
   const r = await call('koyomi', { date: '2026-12-01', days: 12, junishi: ['寅'] });
   assert.equal(r.structuredContent.days.length, 1);

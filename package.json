@@ -1,6 +1,6 @@
 {
   "name": "okinawa-kurashi-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "沖縄の暮らし情報（旧暦・行事・日の出入り・潮・天気・警報・台風）を Claude の会話の中で答える MCP サーバー",
